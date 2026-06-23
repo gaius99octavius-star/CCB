@@ -71,15 +71,13 @@ active_dice_game = {}
 
 @tasks.loop(minutes=4)
 async def keep_database_awake():
-    global conn, cursor  # <-- Move this to the very top of the function!
+    global conn, cursor  
     try:
-        # Run a completely useless query just to reset Neon's 5-minute timer
         cursor.execute("SELECT 1;")
         conn.commit()
-        print("💓 Database heartbeat sent successfully.")
+        print("Database heartbeat sent successfully.")
     except Exception as e:
-        print(f"⚠️ Heartbeat failed: {e}")
-        # If the connection dropped for some reason, attempt a quick reconnect
+        print(f"Heartbeat failed: {e}")
         try:
             conn = psycopg2.connect(DATABASE_URL)
             cursor = conn.cursor()
@@ -155,16 +153,13 @@ async def work(ctx):
     }
 
     work_money = 10
-    role_name = "Citizen" # Set a default name in case they don't have the roles
+    role_name = "Citizen"
 
     for role in ctx.author.roles:
-        # 1. Check role.id instead of the role object
         if role.id in roles_list:
             work_money = roles_list[role.id]
-            # 2. Grab the actual string name directly from the Discord role object
             role_name = role.name 
 
-    # Database updates
     cursor.execute('select wallet from users where user_id = %s', (user_id,))
     result = cursor.fetchone()
 
@@ -173,11 +168,10 @@ async def work(ctx):
     else:
         cursor.execute('update users set wallet = wallet + %s where user_id = %s', (work_money, user_id))
     
-    # Taxing the state treasury
+
     cursor.execute('update state set state_treasury = state_treasury - %s', (work_money,))
-    conn.commit() # Grouping commits together is cleaner!
+    conn.commit()
     
-    # Send Embed
     embed = discord.Embed(color=0xff0000)
     embed.set_author(
         name=ctx.author.name, 
@@ -380,7 +374,7 @@ async def gift(ctx, amount: str = None, member: discord.Member = None):
         cursor.execute('INSERT INTO users (user_id, wallet, bank) VALUES (%s, %s, %s)', (reciever_id, 100, 0))
         conn.commit()
 
-    # 8. Run the atomic transfer transaction safely
+
     transaction_tax = 0.05
     transection_fee = math.floor(amount_to_send*transaction_tax)
     anount_sent_final = amount_to_send-transection_fee
@@ -408,7 +402,7 @@ async def gift(ctx, amount: str = None, member: discord.Member = None):
 
         await ctx.send(embed=embed)
 
-# Make sure your global dict name matches exactly everywhere!
+
 active_dice_game = {}
 
 @bot.command()
@@ -450,7 +444,7 @@ async def dice(ctx, bet: str = None, choice: str = None):
     
 
     if channel_id not in active_dice_game:
-        # FIX: Changed 'tasks' to 'task' to avoid KeyError down the line
+
         active_dice_game[channel_id] = {'task': None, "players": []}
         
         embed = discord.Embed(title="Dice bet", color=0x329ba8)
@@ -543,7 +537,7 @@ def calculate_hand(hand):
         else:
             value += int(card)
             
-    # If the player busted but has an Ace, convert the Ace's value from 11 to 1
+
     while value > 21 and aces > 0:
         value -= 10
         aces -= 1
@@ -590,13 +584,13 @@ class BlackjackView(discord.ui.View):
         player_score = calculate_hand(self.player_hand)
 
         if player_score > 21:
-            # Player busts!
+
             await self.update_db(self.ctx.author.id, -self.bet)
             embed = self.get_embed("💥 You Busted! Dealer Wins.", discord.Color.red(), show_dealer_hole=True)
-            self.stop() # Disables the view
+            self.stop()
             await interaction.response.edit_message(embed=embed, view=None)
         else:
-            # Continue game
+
             embed = self.get_embed("🎮 Blackjack - Your Turn", discord.Color.blue())
             await interaction.response.edit_message(embed=embed, view=self)
 
@@ -605,14 +599,14 @@ class BlackjackView(discord.ui.View):
         if interaction.user.id != self.ctx.author.id:
             return await interaction.response.send_message("This isn't your game!", ephemeral=True)
 
-        # Dealer's turn AI logic
+
         while calculate_hand(self.dealer_hand) < 17:
             self.dealer_hand.append(deal_card())
 
         player_score = calculate_hand(self.player_hand)
         dealer_score = calculate_hand(self.dealer_hand)
 
-        # Determine winner
+
         if dealer_score > 21:
             title = f"🎉 Dealer busted! You win ${self.bet}!"
             color = discord.Color.green()
@@ -634,7 +628,6 @@ class BlackjackView(discord.ui.View):
         await interaction.response.edit_message(embed=embed, view=None)
 
 
-# --- The Main Bot Command ---
 
 @bot.command()
 async def bj(ctx, bet: int = None):
@@ -643,7 +636,6 @@ async def bj(ctx, bet: int = None):
     if bet is None or bet <= 0:
         return await ctx.send("❌ Please specify a valid amount to bet! Example: `!bj 50`")
 
-    # 1. Database Check / Registration
     cursor.execute('SELECT wallet FROM users WHERE user_id = %s', (user_id,))
     result = cursor.fetchone()
     
@@ -654,17 +646,16 @@ async def bj(ctx, bet: int = None):
     else:
         user_wallet = result[0]
 
-    # 2. Check if player has enough money
     if user_wallet < bet:
         return await ctx.send(f"❌ You don't have enough money in your wallet! You only have ${user_wallet}.")
 
-    # 3. Setup the initial Hands
+
     player_hand = [deal_card(), deal_card()]
     dealer_hand = [deal_card(), deal_card()]
 
-    # 4. Check for Instant Natural Blackjack
+
     if calculate_hand(player_hand) == 21:
-        # User wins 1.5x their bet for a natural blackjack
+
         blackjack_win = int(bet * 1.5)
         cursor.execute('UPDATE users SET wallet = wallet + %s WHERE user_id = %s', (blackjack_win, user_id))
         conn.commit()
@@ -674,7 +665,7 @@ async def bj(ctx, bet: int = None):
         embed.add_field(name="Payout", value=f"You won ${blackjack_win}!", inline=False)
         return await ctx.send(embed=embed)
 
-    # 5. Launch Interactive UI Game
+
     view = BlackjackView(ctx, player_hand, dealer_hand, bet, conn, cursor)
     initial_embed = view.get_embed("🎮 Blackjack Game Started", discord.Color.blue())
     
@@ -788,26 +779,26 @@ async def leaderboard(ctx):
     FROM users 
     LIMIT 10
 ''')
-    # Fetch your data (the query is completely correct now!)
+
     top_users = cursor.fetchall()
 
     embed = discord.Embed(title="LEADERBOARD", color=discord.Color.gold())
     leaderboard_text = ""
 
-    # We remove 'index' since we don't need Python to guess the rank anymore
+
     for row in top_users:
         member_id = int(row[0])
         total_money = row[1]
-        db_rank = row[2]  # <--- This is your DENSE_RANK() value from SQL!
+        db_rank = row[2]
         
-        # Try to get the member's name
+
         member = ctx.guild.get_member(member_id) or await bot.fetch_user(member_id)
         name = member.display_name if member else f"Unknown User ({member_id})"
         
-        # USE db_rank HERE INSTEAD OF index
+
         leaderboard_text += f"**{db_rank}.** {name} • `${total_money:,}`\n"
     
-    # If the database is somehow empty
+
     if not leaderboard_text:
         leaderboard_text = "No players on the leaderboard yet!"
 
@@ -820,15 +811,15 @@ async def leaderboard(ctx):
 async def rank(ctx):
     user_id = ctx.author.id
 
-    # 1. Ensure the user exists in the database
+
     cursor.execute('select wallet from users where user_id = %s', (user_id,))
     result = cursor.fetchone()
 
     if result is None:
         cursor.execute('insert into users (user_id, wallet, bank) values (%s,%s,%s)', (user_id, 100, 0))
-        # Don't forget to conn.commit() here if you haven't enabled autocommit!
+        conn.commit()
 
-    # 2. Use a Subquery to grab ONLY this specific user's rank
+
     cursor.execute('''
         SELECT global_rank 
         FROM (
@@ -844,7 +835,7 @@ async def rank(ctx):
     if rank_result:
         user_rank = rank_result[0]
         
-        # 3. Create and send the embed (OUTSIDE of any loop, properly aligned)
+
         embed = discord.Embed(title='Rank', color=discord.Color.brand_green())
         embed.add_field(name='Your Rank', value=f"Your rank is #{user_rank}")
 
@@ -874,23 +865,23 @@ async def lend(ctx, member: discord.Member = None, amount: int = None, interest:
         await ctx.send(f"{ctx.author.mention} you cant lend money less then or equal to 0")
         return
 
-    # 3. Check/Insert Lender
+
     cursor.execute('select wallet from users where user_id = %s', (user_id,))
     result = cursor.fetchone()
 
     if result is None:
         cursor.execute('insert into users (user_id, wallet, bank) values(%s,%s,%s)', (user_id, 100, 0))
-        conn.commit()  # Added commit
+        conn.commit()
         lender_wallet = 100
     else:
         lender_wallet = result[0]
 
-    # 4. Validate lender balance
+
     if amount > lender_wallet:
         await ctx.send(f"{ctx.author.mention} you dont have that much money in your wallet to lend")
         return
 
-    # 5. Check/Insert Target
+
     cursor.execute('select wallet from users where user_id = %s', (target_id,))
     result = cursor.fetchone()
 
@@ -898,7 +889,7 @@ async def lend(ctx, member: discord.Member = None, amount: int = None, interest:
         cursor.execute('insert into users (user_id, wallet, bank) values(%s,%s,%s)', (target_id, 100, 0))
         conn.commit()  # Added commit
 
-    # 6. Send Offer & Wait for Confirmation
+
     await ctx.send(f"{member.mention}, {ctx.author.mention} wants to lend you **${amount}** with an interest of **{interest}%**. Type `accept` within 60 seconds to confirm!")
 
     def check(m):
@@ -910,10 +901,9 @@ async def lend(ctx, member: discord.Member = None, amount: int = None, interest:
         await ctx.send(f"{ctx.author.mention}, the loan offer expired because {member.display_name} didn't respond in time.")
         return
 
-    # 7. Borrower Accepted! Finalize Transaction
     current_time = int(time.time())
     
-    # FIXED: Wrapped %s with to_timestamp() so PostgreSQL accepts your integer timestamp
+
     cursor.execute('insert into loans (lender_id, target_id, time_loan, amount, interest) values(%s,%s,%s,%s,%s)', 
                    (user_id, target_id, current_time, amount, interest))
     
@@ -921,7 +911,7 @@ async def lend(ctx, member: discord.Member = None, amount: int = None, interest:
     cursor.execute('update users set wallet = wallet - %s where user_id = %s', (amount, user_id))
     conn.commit()
 
-    # Send Success Embed
+
     embed = discord.Embed(title='🤝 Loan Agreement Finalized', color=0x00ff00)
     embed.add_field(name='Status', value=f'{member.mention} accepted the loan! They received ${amount} from {ctx.author.mention}.')
     await ctx.send(embed=embed)
@@ -956,24 +946,21 @@ async def lendinfo(ctx):
     total_interest_accumulated = 0
 
     for loan_id, target_id, amount, interest_rate, loantime in loans:
-        # FIXED: Convert the PostgreSQL datetime object into a Unix float timestamp 
-        # so it safely matches current_time
+
         db_timestamp = loantime
         time_elapsed = current_time - db_timestamp
         
         exact_interest = amount * (interest_rate / 100) * (time_elapsed / 3600) 
         
-        # Round down to the nearest integer
+
         accumulated_interest = math.floor(exact_interest)
         
         total_principal += amount
         total_interest_accumulated += accumulated_interest
 
-        # Try to fetch the target user's username
         target_user = bot.get_user(target_id)
         target_name = target_user.name if target_user else f"User ID: {target_id}"
 
-        # Add individual loan info to embed (formatted as commas-only integers)
         embed.add_field(
             name=f"Loan #{loan_id} to {target_name}",
             value=f"• **Principal:** ${math.floor(amount):,}\n"
@@ -982,7 +969,7 @@ async def lendinfo(ctx):
             inline=False
         )
 
-    # 5. Add the totals summary section
+
     embed.description = (
         f"**Total Lent:** ${math.floor(total_principal):,}\n"
         f"**Total Interest Owed to You:** ${total_interest_accumulated:,}"
@@ -1018,7 +1005,7 @@ async def payinfo(ctx, member: discord.Member = None, amount: int = None):
     total_interest_accumulated = 0
     
     for loan_id, lender_id, amount, interest_rate, loantime in loans_to_pay:
-        # FIXED: Convert the PostgreSQL datetime object into a Unix float timestamp 
+
         db_timestamp = loantime
         time_elapsed = current_time - db_timestamp
         
@@ -1054,7 +1041,7 @@ async def payback(ctx, loan_id: int = None, amount: str = None):
         await ctx.send(f"{ctx.author.mention} Correct usage: `!payback [loan_id] [amount_or_all]`")
         return
 
-    # 1. Check user's wallet
+
     cursor.execute('SELECT wallet FROM users WHERE user_id = %s', (payer_id,))
     user_res = cursor.fetchone()
     if not user_res:
@@ -1062,7 +1049,6 @@ async def payback(ctx, loan_id: int = None, amount: str = None):
         return
     payer_wallet = user_res[0]
 
-    # 2. Fetch the loan
     cursor.execute('SELECT lender_id, target_id, amount, interest, time_loan, amount_paid FROM loans WHERE loan_id = %s', (loan_id,))
     loan = cursor.fetchone()
 
@@ -1076,28 +1062,28 @@ async def payback(ctx, loan_id: int = None, amount: str = None):
         await ctx.send(f"{ctx.author.mention} You can't pay someone else's loan!")
         return
 
-    # 3. CALCULATE INTEREST & CURRENT BALANCE
+
     current_time = time.time()
     
-    # FIXED: Convert PostgreSQL datetime object into a Unix float timestamp
+
     db_timestamp = time_loan
     hours_passed = (current_time - db_timestamp) / 3600
     
-    # Total interest accumulated from day 1 to right now
+
     total_interest = principal * (interest_rate / 100) * hours_passed
     total_owed_now = principal + int(total_interest)
     
-    # Current remaining balance
+
     current_balance = total_owed_now - amount_paid
 
     if current_balance <= 0:
         await ctx.send(f"{ctx.author.mention} This loan is already fully paid off!")
-        # Safety clean up
+
         cursor.execute('DELETE FROM loans WHERE loan_id = %s', (loan_id,))
         conn.commit()
         return
 
-    # 4. PARSE AMOUNT INPUT Safely
+
     amount_str = amount.lower().strip()
     if amount_str == "all":
         pay_amount = current_balance
@@ -1111,29 +1097,28 @@ async def payback(ctx, loan_id: int = None, amount: str = None):
             await ctx.send(f"{ctx.author.mention} Please provide a valid integer or 'all'.")
             return
 
-    # 5. VALIDATE FUNDS & CAP PAYMENT
+
     if pay_amount > current_balance:
-        # Cap the payment to just what is owed so they don't overpay due to rounding
+
         pay_amount = current_balance
 
     if pay_amount > payer_wallet:
         await ctx.send(f"{ctx.author.mention} You don't have enough money in your wallet (${payer_wallet}).")
         return
 
-    # 6. EXECUTE TRANSACTION
-    # Deduct from borrower, give to LENDER (lender_id)
+
     cursor.execute('UPDATE users SET wallet = wallet - %s WHERE user_id = %s', (pay_amount, payer_id))
     cursor.execute('UPDATE users SET wallet = wallet + %s WHERE user_id = %s', (pay_amount, lender_id))
     
-    # Update loan progress
+
     new_amount_paid = amount_paid + pay_amount
     
     if pay_amount >= current_balance:
-        # Loan is fully cleared!
+
         cursor.execute('DELETE FROM loans WHERE loan_id = %s', (loan_id,))
         await ctx.send(f'{ctx.author.mention} You have fully paid off loan #{loan_id} with a final payment of ${pay_amount}!')
     else:
-        # Partial payment
+
         cursor.execute('UPDATE loans SET amount_paid = %s WHERE loan_id = %s', (new_amount_paid, loan_id))
         await ctx.send(f'{ctx.author.mention} Paid ${pay_amount} towards loan #{loan_id}. Remaining balance: ${current_balance - pay_amount}')
 
